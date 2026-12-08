@@ -1,0 +1,70 @@
+# =====================================================================
+# P05 - Lakehouse "avis Amazon Appliances"
+#
+#   docker compose up -d hadoop dashboard        # cluster + tableau de bord
+#   docker compose run --rm pipeline             # pipeline complet (lot dev)
+#   LOT=validation docker compose run --rm pipeline   # lot validation
+#
+# Le stockage HDFS vit dans le volume nomme p05-hdfs : les jobs, les
+# sorties intermediaires et les fichiers d'entree sont bien dans HDFS,
+# pas sur le disque du poste.
+# =====================================================================
+name: p05-lakehouse
+
+services:
+  # -------------------------------------------------------------------
+  # Cluster Hadoop mono-noeud : HDFS (9000/9870) + YARN (8032/8088)
+  # -------------------------------------------------------------------
+  hadoop:
+    build: .
+    image: p05-lakehouse:1.0
+    container_name: p05-hadoop
+    hostname: hadoop
+    command: ["/usr/local/bin/entrypoint-hadoop.sh"]
+    volumes:
+      - p05-hdfs:/data
+    ports:
+      - "9870:9870"   # interface web du NameNode
+      - "8088:8088"   # interface web du ResourceManager (YARN)
+    healthcheck:
+      test: ["CMD-SHELL", "hdfs dfs -ls / > /dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  # -------------------------------------------------------------------
+  # Pipeline : preparation silver -> MR1 -> MR2 -> MR3 (hadoop jar)
+  #            -> chargement Iceberg -> requetes SQL DuckDB
+  # -------------------------------------------------------------------
+  pipeline:
+    build: .
+    image: p05-lakehouse:1.0
+    depends_on:
+      hadoop:
+        condition: service_healthy
+    working_dir: /workspace
+    volumes:
+      - ./:/workspace
+    # Le lot se choisit avec la variable LOT :
+    #   LOT=validation docker compose run --rm pipeline
+    command: ["bash", "scripts/03_run_pipeline_docker.sh", "${LOT:-dev}"]
+
+  # -------------------------------------------------------------------
+  # Dashboard de restitution (lit les tables Iceberg du volume monte)
+  # -------------------------------------------------------------------
+  dashboard:
+    build: .
+    image: p05-lakehouse:1.0
+    working_dir: /workspace
+    volumes:
+      - ./:/workspace
+    ports:
+      - "8501:8501"
+    command: >
+      streamlit run dashboard/app.py
+      --server.address=0.0.0.0 --server.port=8501
+      --server.headless=true --browser.gatherUsageStats=false
+
+volumes:
+  p05-hdfs:

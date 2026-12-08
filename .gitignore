@@ -1,0 +1,17 @@
+# Donnees produites par le pipeline (regenerables avec `docker compose run --rm pipeline`)
+data/
+
+# Compilation Maven
+target/
+
+# Binaires locaux (winutils Hadoop sous Windows)
+.tools/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Divers
+*.rar
+.DS_Store

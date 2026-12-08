@@ -1,0 +1,10 @@
+* text=auto
+
+# Les scripts shell et le Dockerfile doivent rester en LF, sinon les
+# conteneurs Linux echouent au demarrage ("bad interpreter").
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.xml text eol=lf
+*.md text eol=lf

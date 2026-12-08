@@ -1,0 +1,14 @@
+# P05 - theme commun du tableau de bord (applique aussi dans le conteneur)
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#1F4E79"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F6F8"
+textColor = "#1F2937"
+font = "sans serif"

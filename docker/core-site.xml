@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!-- P05 : les donnees sont stockees dans HDFS (service "hadoop" de docker compose). -->
+<configuration>
+  <property>
+    <name>fs.defaultFS</name>
+    <value>hdfs://hadoop:9000</value>
+  </property>
+  <property>
+    <name>hadoop.tmp.dir</name>
+    <value>/data/hadoop-tmp</value>
+  </property>
+</configuration>

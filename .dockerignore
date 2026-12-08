@@ -1,0 +1,9 @@
+data/
+target/
+tools/
+rapport/
+dashboard/
+tests/
+**/*.log
+**/*.tsv
+**/*.parquet
