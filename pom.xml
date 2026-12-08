@@ -11,7 +11,7 @@
   <name>P05 - Jobs MapReduce et chargement Iceberg</name>
 
   <properties>
-    <maven.compiler.release>17</maven.compiler.release>
+    <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <hadoop.version>3.4.1</hadoop.version>
     <iceberg.version>1.6.1</iceberg.version>
@@ -48,6 +48,11 @@
   <build>
     <finalName>p05-jobs</finalName>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.14.1</version>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-shade-plugin</artifactId>

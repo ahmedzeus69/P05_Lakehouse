@@ -29,7 +29,7 @@
     <name>mapreduce.reduce.memory.mb</name>
     <value>512</value>
   </property>
-  <!-- Java 17 : les taches MapReduce doivent aussi ouvrir les paquets du JDK -->
+  <!-- Les taches MapReduce doivent aussi ouvrir les paquets du JDK. -->
   <property>
     <name>mapreduce.map.java.opts</name>
     <value>-Xmx400m --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED</value>

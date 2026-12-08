@@ -2,10 +2,10 @@
 # =====================================================================
 # P05 - Environnement des demons Hadoop dans le conteneur.
 #
-# Hadoop 3.4.1 est concu pour Java 8/11. Sur Java 17, plusieurs classes
-# du JDK sont encapsulees (JEP 396) : il faut ouvrir explicitement les
-# paquets utilises par la reflexion de YARN/HDFS, sinon le demarrage
-# echoue avec « InaccessibleObjectException: module java.base does not
+# Les classes Hadoop utilisent la reflexion sur des classes du JDK
+# encapsulees depuis Java 17 : ouvrir explicitement les paquets utilises
+# par YARN/HDFS, sinon le demarrage peut echouer avec
+# « InaccessibleObjectException: module java.base does not
 # "opens java.lang" to unnamed module ».
 # =====================================================================
 export JAVA_HOME=/opt/java/openjdk
