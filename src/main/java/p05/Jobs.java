@@ -15,6 +15,8 @@ public final class Jobs {
 
     public static Configuration configuration() {
         Configuration conf = new Configuration();
+        conf.addResource("mapred-site.xml");
+        conf.addResource("yarn-site.xml");
         conf.setIfUnset("mapreduce.framework.name", "local");
         conf.setIfUnset("fs.defaultFS", "file:///");
         conf.setIfUnset("mapreduce.job.reduces", "1");

@@ -124,7 +124,7 @@ Les trois traitements sont de vrais jobs **Hadoop MapReduce** lancés par
 - MR3 : accumule par `(produit, mois)` le nombre d'avis, la somme des notes et les
   effectifs par classe (1-2, 3, 4-5 étoiles).
 
-Formules et conventions détaillées : voir `RAPPORT.md` (section « Conception des jobs »).
+Formules et conventions détaillées : voir `RAPPORT.md` (section 5, « Les trois jobs MapReduce »).
 
 ---
 
@@ -168,6 +168,13 @@ Documents d'appui :
 - `docs/mapreduce_flows.md` — flux des trois jobs, justification du Combiner, décision Partitioner ;
 - `docs/benchmarks.md` — temps et volumes mesurés, lot dev et lot validation.
 
+Supports de présentation :
+
+- `presentation/captures/` — sept captures du tableau de bord (5 onglets, lot validation,
+  version anglaise) ;
+- `presentation/legende_captures.md` — texte de commentaire pour chaque capture ;
+- `rapport/screenshots/` — anciennes captures et `rapport/P05_realisation_pas_a_pas.docx`.
+
 Mesures de temps et de volumes :
 
 - `data/logs/temps_docker_<lot>.csv` (MR1, MR2, MR3, Iceberg, SQL)
@@ -176,7 +183,21 @@ Mesures de temps et de volumes :
 
 ---
 
-## 8. Commandes utiles
+## 8. Vérifier le projet
+
+```bash
+py -3 tests/test_jobs.py                 # 30 vérifications sur le corpus jouet
+docker exec p05-hadoop yarn node -list   # 1 nœud YARN RUNNING
+docker exec p05-hadoop yarn application -list -appStates ALL   # les 3 jobs MR1, MR2, MR3
+```
+
+Les jobs doivent apparaître en `FINISHED` / `SUCCEEDED`. Si le journal affiche
+`job_local...` au lieu de `application_...`, les jobs ont tourné en mode local : la
+configuration `mapred-site.xml` n'a pas été lue.
+
+---
+
+## 9. Commandes utiles
 
 ```bash
 docker compose ps                      # état des services
@@ -192,7 +213,7 @@ Interfaces web : NameNode <http://localhost:9870>, ResourceManager <http://local
 
 ---
 
-## 9. Dépannage
+## 10. Dépannage
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
@@ -202,11 +223,12 @@ Interfaces web : NameNode <http://localhost:9870>, ResourceManager <http://local
 | `ERREUR : le manifeste et les fichiers silver ne concordent pas` | préparation interrompue ou fichier modifié | relancer le pipeline ; supprimer `data/silver/<lot>` au besoin |
 | Le tableau de bord affiche « Aucun produit ne dépasse le seuil » | pipeline non exécuté | `docker compose run --rm pipeline` |
 | `no space left on device` | disque plein (images + cache Docker) | `docker builder prune -af` puis redémarrer Docker Desktop |
+| Le journal affiche `job_local...` | `mapred-site.xml` non chargé par le client | vérifier que `Jobs.configuration()` ajoute `mapred-site.xml` et `yarn-site.xml`, puis reconstruire l'image |
 | Le dashboard ne voit pas les données | entrepôt écrit depuis un autre OS | relancer le pipeline dans Docker (il repart d'un entrepôt propre) |
 
 ---
 
-## 10. Nettoyage complet
+## 11. Nettoyage complet
 
 ```bash
 docker compose down -v            # conteneurs + volume HDFS

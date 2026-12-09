@@ -212,6 +212,14 @@ répertoire de sortie existe déjà (message `Sortie deja presente ... utiliser 
 L'ordonnancement du script est explicite : MR1 et MR3 partent en parallèle, MR2 ne démarre
 qu'après un MR1 réussi (code de sortie 0).
 
+**Soumission à YARN.** `Jobs.configuration()` charge explicitement `mapred-site.xml` et
+`yarn-site.xml` avec `addResource`. Sans cet appel, une `Configuration` construite par le
+client ignore `mapred-site.xml` : `mapreduce.framework.name` n'est pas défini, la valeur par
+défaut `local` s'applique et les jobs tournent dans la JVM du conteneur `pipeline`, sans
+ResourceManager. Le correctif se vérifie de deux façons : les trois jobs apparaissent dans
+`yarn application -list` (`MR1`, `MR2`, `MR3`, état `FINISHED` / `SUCCEEDED`) et le journal
+contient `The url to track the job: http://hadoop:8088/proxy/application_...`.
+
 **Partitioner.** Les trois jobs conservent le `HashPartitioner` par défaut, sans partitionner
 personnalisé : la clé de chaque job est déjà la clé de regroupement — `(produit, terme)` pour
 MR1, `terme` pour MR2 (le `df` exige tous les produits d'un terme dans le même Reducer),
@@ -250,13 +258,16 @@ c'est ce qui distingue une table Iceberg d'un simple dossier de Parquet.
 
 Temps relevés lors du run Docker (YARN, un nœud, poste portable) :
 
+Run de référence : dev `20261209T023644Z`, validation `20261209T023916Z`
+(jobs exécutés sur YARN, trois applications `SUCCEEDED`).
+
 | Étape | dev | validation |
 |---|---|---|
 | MR1 — fréquences (en parallèle de MR3) | 41 s | 41 s |
 | MR3 — tendances (en parallèle de MR1) | 41 s | 41 s |
-| MR2 — TF-IDF (après succès de MR1) | 40 s | 37 s |
-| Chargement Iceberg | 15 s | 15 s |
-| Requêtes SQL | 5 s | 5 s |
+| MR2 — TF-IDF (après succès de MR1) | 20 s | 20 s |
+| Chargement Iceberg | 10 s | 13 s |
+| Requêtes SQL | 2 s | 4 s |
 
 Volumes en sortie (octets) :
 
@@ -268,14 +279,15 @@ Volumes en sortie (octets) :
 | `tokens.tsv` | 3 794 920 | 7 371 060 |
 | `reviews.tsv` | 1 099 689 | 2 159 859 |
 | `bronze/<lot>.jsonl` (HDFS) | 9 051 725 | 17 602 868 |
-| Entrepôt Iceberg | 1 020 388 | 1 876 146 |
+| Entrepôt Iceberg | 1 020 380 | 1 876 145 |
 
 Tableau détaillé, avec volumes sur disque : `docs/benchmarks.md`.
 
 **Lecture des temps.** Doubler le volume ne double pas les durées : sur ces tailles, le coût
-dominant est le démarrage des conteneurs YARN et de la JVM (environ 5 à 6 s par job), pas le
-traitement lui-même. Aucun *speedup* n'est donc revendiqué : les mesures montrent la
-faisabilité et le coût fixe de l'ordonnancement, pas la mise à l'échelle.
+dominant est le démarrage de l'ApplicationMaster et l'allocation des conteneurs YARN, pas le
+traitement lui-même. Le même job lancé en mode local prend 9 à 11 s : l'écart mesure le coût
+de l'ordonnancement. Aucun *speedup* n'est donc revendiqué : les mesures montrent la
+faisabilité et le coût fixe du passage par YARN, pas une mise à l'échelle.
 
 ---
 
@@ -316,7 +328,11 @@ Couverture : MR1 (fréquences), MR2 (valeurs TF-IDF exactes, par exemple `quiet`
 pour le produit P1 et `delivery` = 0,603733 pour P3), MR3 (profils mensuels, cohérence
 `low + neutral + high = avis`), chargement Iceberg (nombre de lignes, un snapshot par table).
 
-Dernière exécution : **30/30 vérifications OK**.
+Dernière exécution : **30/30 vérifications OK**, sur le jar reconstruit le 9 décembre 2026
+(`target/p05-jobs.jar`, copié depuis l'image Docker).
+
+Les deux lots ont aussi été rejoués le 9 décembre 2026 sur YARN : code de sortie 0, compteurs
+de rejet à zéro, lignes `gold` identiques aux valeurs du rapport.
 
 ---
 
@@ -330,6 +346,11 @@ Il propose :
 - un seuil de support (20 avis par défaut) qui masque les produits trop peu commentés ;
 - cinq onglets : vue d'ensemble, termes du produit, tendance mensuelle, requêtes SQL,
   catalogue Iceberg.
+
+Sept captures du tableau de bord servent de support de présentation
+(`presentation/captures/`), avec un texte de commentaire par capture
+(`presentation/legende_captures.md`). Les anciennes captures restent dans
+`rapport/screenshots/`.
 
 Conformément au cahier des charges :
 
@@ -399,8 +420,10 @@ P05_Lakehouse/
 ├── scripts/                        bronze, silver, pipeline, SQL, corpus jouet
 ├── dashboard/app.py                tableau de bord bilingue
 ├── tests/test_jobs.py              30 vérifications sur corpus jouet
+├── docs/                           benchmarks, flux MapReduce, choix Lakehouse
+├── presentation/                   captures de présentation + légendes
 ├── docker/                         configuration HDFS / YARN
-├── rapport/screenshots/            captures du tableau de bord
+├── rapport/                        rapport Word et anciennes captures
 └── data/                           bronze, silver, gold, warehouse, logs
 ```
 
@@ -410,3 +433,27 @@ P05_Lakehouse/
 - `data/silver/<lot>/manifeste_silver.json` : paramètres NLP, empreinte, taux de conservation.
 - `data/silver/<lot>/anomalies.csv` : rejets par motif.
 - `data/logs/` : pipeline, SQL, temps et volumes par étape.
+
+---
+
+## 14. Vérification finale (9 décembre 2026)
+
+Contrôles exécutés sur l'état livré, après reconstruction de l'image :
+
+| Contrôle | Résultat |
+|---|---|
+| Compilation Maven et image Docker | succès (`p05-lakehouse:1.0`) |
+| Version Java dans le conteneur | Temurin 17.0.21.1 |
+| Versions Hadoop / Iceberg (`pom.xml`) | 3.4.1 / 1.6.1 |
+| Classes Java | 5 (`Jobs`, `Mr1TermFrequencies`, `Mr2TfIdf`, `Mr3MonthlyTrends`, `LoadIceberg`) |
+| Commentaires dans le code Java | aucun (`//`, `/*`, `*`) |
+| Caractères non ASCII dans le code Java | aucun (messages sans accent) |
+| Exécution des jobs | sur YARN, 3 applications `FINISHED` / `SUCCEEDED` par lot |
+| Pipeline lot dev | code de sortie 0, run `20261209T023644Z` |
+| Pipeline lot validation | code de sortie 0, run `20261209T023916Z` |
+| Compteurs de rejet (MR1, MR2, MR3) | 0 pour chaque motif |
+| `gold.product_terms` / `gold.product_month_metrics` | 125 401 / 6 903 (dev), 252 733 / 14 183 (validation) |
+| `silver.reviews` | 23 580 (dev), 46 336 (validation) |
+| Tests de référence | 30/30 |
+| Tableau de bord | HTTP 200 sur le port 8501, 5 onglets, FR et EN |
+| Emojis dans les 6 documents Markdown | 0 |

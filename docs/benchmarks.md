@@ -1,7 +1,8 @@
 # Mesures : lot dev et lot validation
 
 Valeurs relevees lors du dernier passage du pipeline dans Docker (YARN mono-noeud, un poste
-portable). Dev : run `20261209T003025Z`. Validation : run `20261209T003309Z`.
+portable). Dev : run `20261209T023644Z`. Validation : run `20261209T023916Z`. Les trois jobs
+sont des applications YARN (`application_1796783829936_0001` a `_0006`, etat `SUCCEEDED`).
 
 ## Volume traite
 
@@ -20,12 +21,14 @@ portable). Dev : run `20261209T003025Z`. Validation : run `20261209T003309Z`.
 |---|---|---|
 | MR1 - frequences (en parallele de MR3) | 41 | 41 |
 | MR3 - tendances (en parallele de MR1) | 41 | 41 |
-| MR2 - TF-IDF (apres MR1) | 40 | 37 |
-| Chargement Iceberg | 15 | 15 |
-| Requetes SQL DuckDB | 5 | 5 |
+| MR2 - TF-IDF (apres MR1) | 20 | 20 |
+| Chargement Iceberg | 10 | 13 |
+| Requetes SQL DuckDB | 2 | 4 |
 
 MR1 et MR3 partent ensemble : leur duree mesure l'attente du conteneur et la fin du job le
-plus lent, pas une somme. MR2 attend la fin de MR1, puis tourne seul.
+plus lent, pas une somme. MR2 attend la fin de MR1, puis tourne seul. Une execution
+precedente en mode local donnait 9 a 11 s par job : le passage sur YARN ajoute le demarrage
+de l'ApplicationMaster et l'allocation des conteneurs.
 
 ## Tailles sur disque (octets)
 
@@ -38,7 +41,7 @@ plus lent, pas une somme. MR2 attend la fin de MR1, puis tourne seul.
 | `mr1_product_tf` | HDFS | 2 530 432 | 5 094 986 |
 | `mr2_product_tfidf` | HDFS | 4 548 463 | 9 479 826 |
 | `mr3_product_month` | HDFS | 235 458 | 483 642 |
-| Entrepot Iceberg | disque local | 1 020 388 | 1 876 146 |
+| Entrepot Iceberg | disque local | 1 020 380 | 1 876 145 |
 
 ## Lecture
 
