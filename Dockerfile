@@ -11,7 +11,7 @@
 #
 # Etape 1 : compilation du jar avec Maven (le meme pom.xml que sur le poste).
 # =====================================================================
-FROM maven:3.9-eclipse-temurin-25 AS build
+FROM maven:3.9-eclipse-temurin-17 AS build
 
 WORKDIR /build
 COPY pom.xml .
@@ -22,7 +22,7 @@ RUN mvn -B -q package -DskipTests
 # =====================================================================
 # Etape 2 : image d'execution
 # =====================================================================
-FROM eclipse-temurin:25-jdk-jammy
+FROM eclipse-temurin:17-jdk-jammy
 
 ARG HADOOP_VERSION=3.4.1
 ARG HADOOP_MIRROR=https://dlcdn.apache.org/hadoop/common

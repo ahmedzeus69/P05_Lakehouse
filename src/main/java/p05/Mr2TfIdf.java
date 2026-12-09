@@ -2,7 +2,6 @@ package p05;
 
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
-import org.apache.hadoop.io.DoubleWritable;
 import org.apache.hadoop.io.LongWritable;
 import org.apache.hadoop.io.Text;
 import org.apache.hadoop.mapreduce.Job;
@@ -12,25 +11,17 @@ import org.apache.hadoop.util.Tool;
 import org.apache.hadoop.util.ToolRunner;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
-/**
- * MR2 - TF-IDF distribue : poids lexicaux des produits.
- *
- * Entree (sortie de MR1) : parent_asin \t term \t tf_raw
- * Mapper   : (term, (parent_asin, tf_raw))
- * Shuffle  : toutes les frequences d'un meme terme sont regroupees
- * Reducer  : df(term) = nombre de produits distincts, puis
- *            tfidf = (1 + ln(tf_raw)) * ln((N + 1) / (df + 1))
- * Sortie   : parent_asin \t term \t tf_raw \t df \t N \t tfidf
- *
- * N (nombre de produits representes par au moins un avis valide) n'est pas
- * calcule ici : il est produit par la preparation et passe en parametre
- * (-Dp05.n=...), pour rester verifiable et reproductible (section 8.2).
- */
 public class Mr2TfIdf implements Tool {
 
     public static final String CLE_N = "p05.n";
+
+    public enum Compteur { LIGNE_INVALIDE, DF_HORS_BORNES, POIDS_NON_FINI }
 
     private Configuration conf = Jobs.configuration();
 
@@ -53,11 +44,13 @@ public class Mr2TfIdf implements Tool {
                 throws IOException, InterruptedException {
             String[] champs = ligne.toString().split("\t");
             if (champs.length != 3) {
+                context.getCounter(Compteur.LIGNE_INVALIDE).increment(1);
                 return;
             }
             try {
                 Integer.parseInt(champs[2]);
             } catch (NumberFormatException e) {
+                context.getCounter(Compteur.LIGNE_INVALIDE).increment(1);
                 return;
             }
             terme.set(champs[1]);
@@ -78,11 +71,10 @@ public class Mr2TfIdf implements Tool {
         protected void reduce(Text terme, Iterable<Text> valeurs, Context context)
                 throws IOException, InterruptedException {
             if (n <= 0) {
-                throw new IllegalStateException("Parametre -D" + CLE_N + " manquant ou invalide");
+                throw new IllegalStateException("Parametre -D" + CLE_N + " absent ou invalide");
             }
-            // un seul passage : on stocke les couples (produit, tf) de ce terme
-            java.util.List<String[]> couples = new java.util.ArrayList<>();
-            java.util.Set<String> produits = new java.util.HashSet<>();
+            List<String[]> couples = new ArrayList<>();
+            Set<String> produits = new HashSet<>();
             for (Text v : valeurs) {
                 String[] c = v.toString().split("\t");
                 couples.add(c);
@@ -90,14 +82,16 @@ public class Mr2TfIdf implements Tool {
             }
             int df = produits.size();
             if (df < 1 || df > n) {
-                return; // 1 <= df <= N attendu
+                context.getCounter(Compteur.DF_HORS_BORNES).increment(1);
+                return;
             }
             double idf = Math.log((n + 1.0) / (df + 1.0));
             for (String[] c : couples) {
                 int tf = Integer.parseInt(c[1]);
                 double tfidf = (1.0 + Math.log(tf)) * idf;
                 if (Double.isNaN(tfidf) || Double.isInfinite(tfidf)) {
-                    continue; // aucun poids NaN / infini en sortie
+                    context.getCounter(Compteur.POIDS_NON_FINI).increment(1);
+                    continue;
                 }
                 context.write(
                         new Text(c[0]),
@@ -124,7 +118,11 @@ public class Mr2TfIdf implements Tool {
         job.setMapOutputValueClass(Text.class);
         job.setOutputKeyClass(Text.class);
         job.setOutputValueClass(Text.class);
-        return Jobs.executer(job);
+        int code = Jobs.executer(job);
+        System.out.println("rejets MR2 : lignes invalides=" + Jobs.rejets(job, Compteur.LIGNE_INVALIDE)
+                + " df hors bornes=" + Jobs.rejets(job, Compteur.DF_HORS_BORNES)
+                + " poids non fini=" + Jobs.rejets(job, Compteur.POIDS_NON_FINI));
+        return code;
     }
 
     public static void main(String[] args) throws Exception {

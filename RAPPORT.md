@@ -74,6 +74,9 @@ qui est, par nature, historique. Le choix retenu est une architecture **Lakehous
 - des moteurs différents sur les mêmes tables : MapReduce pour le calcul massif,
   DuckDB pour l'interrogation analytique.
 
+Comparaison détaillée des trois architectures (nature de la donnée, latence, place de
+MapReduce, complexité, compromis) : `docs/lakehouse_vs_lambda_kappa.md`.
+
 ### 3.2 Trois couches
 
 | Couche | Contenu | Format |
@@ -96,6 +99,10 @@ docker compose
 Les jobs sont lancés par la commande officielle `hadoop jar` et s'exécutent sur **YARN**,
 pas en mode local. Les fichiers d'entrée et les sorties intermédiaires résident réellement
 dans HDFS (volume nommé `p05-lakehouse_p05-hdfs`).
+
+La couche bronze est déposée dans HDFS avant les jobs :
+`/p05/bronze/<lot>/manifeste_bronze.json` (source, URL, empreinte SHA-256, date,
+nombre de lignes) et `/p05/bronze/<lot>/<lot>.jsonl` (extrait brut).
 
 ---
 
@@ -193,13 +200,28 @@ Les trois classes implémentent `Tool` et sont lancées par `ToolRunner`, ce qui
 passer des options génériques (`-D`) tout en restant compatibles avec un cluster :
 
 ```
-hadoop jar p05-jobs.jar p05.Mr1TermFrequencies /p05/silver/dev/tokens.tsv /p05/gold/dev/mr1_product_tf
-hadoop jar p05-jobs.jar p05.Mr2TfIdf -Dp05.n=932 /p05/gold/dev/mr1_product_tf /p05/gold/dev/mr2_product_tfidf
-hadoop jar p05-jobs.jar p05.Mr3MonthlyTrends /p05/silver/dev/reviews.tsv /p05/gold/dev/mr3_product_month
+RUN=$(date -u +%Y%m%dT%H%M%SZ)
+hadoop jar p05-jobs.jar p05.Mr1TermFrequencies /p05/silver/dev/tokens.tsv  /p05/gold/dev/$RUN/mr1_product_tf
+hadoop jar p05-jobs.jar p05.Mr2TfIdf -Dp05.n=932                          /p05/gold/dev/$RUN/mr1_product_tf /p05/gold/dev/$RUN/mr2_product_tfidf
+hadoop jar p05-jobs.jar p05.Mr3MonthlyTrends /p05/silver/dev/reviews.tsv  /p05/gold/dev/$RUN/mr3_product_month
 ```
 
-Aucun répertoire de sortie n'est écrasé silencieusement : le job refuse de démarrer si la
-sortie existe déjà.
+Chaque exécution écrit dans un répertoire de **run id** neuf : aucun résultat précédent
+n'est écrasé et deux exécutions restent comparables. Le job refuse aussi de démarrer si le
+répertoire de sortie existe déjà (message `Sortie deja presente ... utiliser un nouveau run id`).
+L'ordonnancement du script est explicite : MR1 et MR3 partent en parallèle, MR2 ne démarre
+qu'après un MR1 réussi (code de sortie 0).
+
+**Partitioner.** Les trois jobs conservent le `HashPartitioner` par défaut, sans partitionner
+personnalisé : la clé de chaque job est déjà la clé de regroupement — `(produit, terme)` pour
+MR1, `terme` pour MR2 (le `df` exige tous les produits d'un terme dans le même Reducer),
+`(produit, mois)` pour MR3. Un partitionnement par produit ne changerait que l'ordre de
+sortie, pas les résultats, et n'apporte rien avec un seul Reducer.
+
+**Lignes rejetées.** Chaque mapper compte ses rejets par motif (`LIGNE_INVALIDE`,
+`NOTE_HORS_BORNES`, `DF_HORS_BORNES`, `POIDS_NON_FINI`, `INCOHERENCE_CLASSES`) et le nombre
+est affiché à la fin du job : une ligne incorrecte est rejetée et visible, jamais traitée
+en silence. Schémas des flux : `docs/mapreduce_flows.md`.
 
 ---
 
@@ -230,11 +252,11 @@ Temps relevés lors du run Docker (YARN, un nœud, poste portable) :
 
 | Étape | dev | validation |
 |---|---|---|
-| MR1 — fréquences | 6 s | 7 s |
-| MR2 — TF-IDF | 7 s | 7 s |
-| MR3 — tendances | 6 s | 5 s |
-| Chargement Iceberg | 18 s | 18 s |
-| Requêtes SQL | 25 s (1er appel, installation de l'extension DuckDB) | 7 s |
+| MR1 — fréquences (en parallèle de MR3) | 41 s | 41 s |
+| MR3 — tendances (en parallèle de MR1) | 41 s | 41 s |
+| MR2 — TF-IDF (après succès de MR1) | 40 s | 37 s |
+| Chargement Iceberg | 15 s | 15 s |
+| Requêtes SQL | 5 s | 5 s |
 
 Volumes en sortie (octets) :
 
@@ -244,7 +266,11 @@ Volumes en sortie (octets) :
 | `mr2_product_tfidf.tsv` | 4 548 463 | 9 479 826 |
 | `mr3_product_month.tsv` | 235 458 | 483 642 |
 | `tokens.tsv` | 3 794 920 | 7 371 060 |
-| Entrepôt Iceberg | 1 012 030 | 1 867 726 |
+| `reviews.tsv` | 1 099 689 | 2 159 859 |
+| `bronze/<lot>.jsonl` (HDFS) | 9 051 725 | 17 602 868 |
+| Entrepôt Iceberg | 1 020 388 | 1 876 146 |
+
+Tableau détaillé, avec volumes sur disque : `docs/benchmarks.md`.
 
 **Lecture des temps.** Doubler le volume ne double pas les durées : sur ces tailles, le coût
 dominant est le démarrage des conteneurs YARN et de la JVM (environ 5 à 6 s par job), pas le

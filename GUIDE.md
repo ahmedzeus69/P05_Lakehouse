@@ -88,11 +88,15 @@ Le script `scripts/03_run_pipeline_docker.sh` exécute six étapes :
 |---|---|---|
 | 0 | attente du NameNode | — |
 | 1 | préparation Silver (`scripts/02_prepare_silver.py`) : nettoyage et tokenisation | `data/silver/<lot>/` |
-| 2 | dépôt des TSV dans HDFS | `/p05/silver/<lot>/` |
-| 3 | **MR1** — fréquences lexicales par produit | `/p05/gold/<lot>/mr1_product_tf` |
-| 4 | **MR2** — TF-IDF (dépend de MR1) | `/p05/gold/<lot>/mr2_product_tfidf` |
-| 5 | **MR3** — tendances mensuelles (indépendant) | `/p05/gold/<lot>/mr3_product_month` |
+| 2 | contrôle de cohérence (manifeste silver vs fichiers) | — |
+| 3 | dépôt dans HDFS (manifeste bronze + extrait, TSV silver) | `/p05/bronze/<lot>/`, `/p05/silver/<lot>/` |
+| 4 | **MR1** et **MR3** en parallèle | `/p05/gold/<lot>/<run_id>/mr1_product_tf`, `.../mr3_product_month` |
+| 5 | **MR2** — TF-IDF, après succès de MR1 | `/p05/gold/<lot>/<run_id>/mr2_product_tfidf` |
 | 6 | rapatriement, chargement Iceberg, requêtes SQL | `data/warehouse/<lot>/p05/` |
+
+Le run id est un horodatage UTC (`P05_RUN_ID` pour le choisir). Chaque exécution écrit dans un
+répertoire neuf, donc aucun résultat précédent n'est écrasé. Si le manifeste silver et les
+fichiers produits ne concordent pas, le pipeline s'arrête avant de lancer les jobs.
 
 ### Nettoyage appliqué (couche Silver)
 
@@ -153,10 +157,16 @@ Réglages de la barre latérale :
 data/
 ├── bronze/            échantillon extrait (manifeste + JSONL)
 ├── silver/<lot>/      reviews.tsv, tokens.tsv, manifeste_silver.json, anomalies.csv
-├── gold/<lot>/        sorties MapReduce (.tsv) + dossiers part-*
+├── gold/<lot>/<run_id>/  sorties MapReduce (.tsv), manifeste_gold.properties
 ├── warehouse/<lot>/   tables Iceberg (metadata/ + data/*.parquet)
 └── logs/              pipeline, SQL, temps et volumes par étape
 ```
+
+Documents d'appui :
+
+- `docs/lakehouse_vs_lambda_kappa.md` — pourquoi un Lakehouse plutôt que Lambda ou Kappa ;
+- `docs/mapreduce_flows.md` — flux des trois jobs, justification du Combiner, décision Partitioner ;
+- `docs/benchmarks.md` — temps et volumes mesurés, lot dev et lot validation.
 
 Mesures de temps et de volumes :
 
@@ -188,7 +198,8 @@ Interfaces web : NameNode <http://localhost:9870>, ResourceManager <http://local
 |---|---|---|
 | `port is already allocated` | 8501, 9870 ou 8088 déjà utilisé | arrêter le service local ou changer le port dans `docker-compose.yml` |
 | Le conteneur `hadoop` redémarre en boucle | volume HDFS corrompu après arrêt brutal | `docker compose down -v` puis `docker compose up -d hadoop` |
-| `Le repertoire de sortie existe deja` | jobs déjà lancés pour ce lot | le script Docker supprime les sorties avant de relancer ; sinon `docker compose down -v` |
+| `ERREUR : /p05/gold/... existe deja` | run id déjà utilisé | relancer sans forcer `P05_RUN_ID`, ou choisir un autre identifiant |
+| `ERREUR : le manifeste et les fichiers silver ne concordent pas` | préparation interrompue ou fichier modifié | relancer le pipeline ; supprimer `data/silver/<lot>` au besoin |
 | Le tableau de bord affiche « Aucun produit ne dépasse le seuil » | pipeline non exécuté | `docker compose run --rm pipeline` |
 | `no space left on device` | disque plein (images + cache Docker) | `docker builder prune -af` puis redémarrer Docker Desktop |
 | Le dashboard ne voit pas les données | entrepôt écrit depuis un autre OS | relancer le pipeline dans Docker (il repart d'un entrepôt propre) |

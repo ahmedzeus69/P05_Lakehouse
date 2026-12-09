@@ -47,6 +47,16 @@ def bucket(parent_asin: str) -> int:
     return int(hashlib.sha1(parent_asin.encode("utf-8")).hexdigest()[:8], 16) % 100
 
 
+def sha256(chemin: str) -> str | None:
+    if not os.path.exists(chemin):
+        return None
+    empreinte = hashlib.sha256()
+    with open(chemin, "rb") as f:
+        for bloc in iter(lambda: f.read(1024 * 1024), b""):
+            empreinte.update(bloc)
+    return empreinte.hexdigest()
+
+
 def taille_attendue() -> int:
     requete = urllib.request.Request(URL, method="HEAD")
     with urllib.request.urlopen(requete, timeout=60) as reponse:
@@ -148,6 +158,8 @@ def main() -> int:
         "lots": {nom: {"seuil_bucket": seuil, "produits": sum(1 for b in produits.values() if b < seuil),
                        "avis": compteurs[nom]} for nom, seuil in LOTS.items()},
         "lignes_lues": lignes_lues,
+        "sha256_archive": sha256(archive),
+        "sha256_lots": {nom: sha256(os.path.join(BRONZE, f"{nom}.jsonl")) for nom in LOTS},
         "champs_retires_a_l_ingestion": list(CHAMPS_RETIRES),
         "annees_couvertes": dates,
         "date_extraction": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

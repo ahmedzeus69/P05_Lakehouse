@@ -12,9 +12,9 @@ import org.apache.iceberg.Table;
 import org.apache.iceberg.data.GenericRecord;
 import org.apache.iceberg.data.IcebergGenerics;
 import org.apache.iceberg.data.Record;
+import org.apache.iceberg.data.parquet.GenericParquetWriter;
 import org.apache.iceberg.hadoop.HadoopTables;
 import org.apache.iceberg.io.CloseableIterable;
-import org.apache.iceberg.data.parquet.GenericParquetWriter;
 import org.apache.iceberg.io.FileAppender;
 import org.apache.iceberg.parquet.Parquet;
 import org.apache.iceberg.types.Types;
@@ -26,23 +26,9 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Integration Lakehouse : les sorties texte des jobs MapReduce sont chargees
- * dans de vraies tables Apache Iceberg (format de table transactionnel :
- * metadata JSON + manifestes Avro + fichiers Parquet versionnes).
- *
- * MapReduce ne sait pas ecrire Iceberg : c'est ce chargeur (API Java Iceberg,
- * iceberg-core) qui joue le role du "moteur compatible Iceberg" demande dans
- * le cahier des charges. Les requetes SQL sont faites ensuite avec DuckDB.
- *
- * Usage :
- *   java -cp p05-jobs.jar p05.LoadIceberg --silver <dir> --gold <dir> --warehouse <dir> [--show]
- */
 public final class LoadIceberg {
 
     private static final String CATALOGUE = "p05";
-
-    /* ------------------------- schemas des tables ------------------------- */
 
     private static final Schema REVIEWS = new Schema(
             Types.NestedField.required(1, "review_key", Types.StringType.get()),
@@ -71,24 +57,33 @@ public final class LoadIceberg {
     private LoadIceberg() {
     }
 
-    /* ---------------------------- outils ---------------------------------- */
-
     private interface Fabrique<T> {
         T depuis(String[] champs);
     }
 
-    /**
-     * Chemin local sous forme "file:/C:/..." NON encodee : un chemin encode
-     * (%20 pour les espaces) ne serait pas relu correctement par Hadoop.
-     */
     private static String emplacement(File fichier) {
         return "file:" + fichier.toURI().getPath();
     }
 
-    /**
-     * Ecrit un fichier Parquet dans le repertoire data/ de la table, puis
-     * l'ajoute comme nouveau snapshot (append) : c'est l'ecriture Iceberg.
-     */
+    private static Map<String, String> lireProprietes(File fichier) throws IOException {
+        Map<String, String> proprietes = new HashMap<>();
+        proprietes.put("write.format.default", "parquet");
+        proprietes.put("write.parquet.compression-codec", "snappy");
+        if (fichier == null || !fichier.isFile()) {
+            return proprietes;
+        }
+        try (BufferedReader lecteur = new BufferedReader(new FileReader(fichier))) {
+            String ligne;
+            while ((ligne = lecteur.readLine()) != null) {
+                int egal = ligne.indexOf('=');
+                if (egal > 0) {
+                    proprietes.put(ligne.substring(0, egal).trim(), ligne.substring(egal + 1).trim());
+                }
+            }
+        }
+        return proprietes;
+    }
+
     private static <T> long charger(Table table, File dossierTable, String nomFichier,
                                     File source, Fabrique<Object[]> fabrique) throws IOException {
         File dossierData = new File(dossierTable, "data");
@@ -137,18 +132,14 @@ public final class LoadIceberg {
         return lignes;
     }
 
-    private static Table recreer(HadoopTables tables, String emplacement, Schema schema, Configuration conf) {
+    private static Table recreer(HadoopTables tables, String emplacement, Schema schema,
+                                 Map<String, String> proprietes) {
         if (tables.exists(emplacement)) {
             tables.dropTable(emplacement);
-            System.out.println("   (ancienne version de la table supprimee : " + emplacement + ")");
+            System.out.println("   ancienne table supprimee : " + emplacement);
         }
-        Map<String, String> proprietes = new HashMap<>();
-        proprietes.put("write.format.default", "parquet");
-        proprietes.put("write.parquet.compression-codec", "snappy");
         return tables.create(schema, PartitionSpec.unpartitioned(), proprietes, emplacement);
     }
-
-    /* ------------------------- programme principal ------------------------ */
 
     public static void main(String[] args) throws Exception {
         Map<String, String> options = new HashMap<>();
@@ -163,11 +154,9 @@ public final class LoadIceberg {
         File silver = new File(options.getOrDefault("silver", "data/silver/dev"));
         File gold = new File(options.getOrDefault("gold", "data/gold/dev"));
         File warehouse = new File(options.getOrDefault("warehouse", "data/warehouse"));
+        File props = options.containsKey("props") ? new File(options.get("props")) : null;
 
         Configuration conf = Jobs.configuration();
-        // L'entrepot Iceberg reste sur le disque local (volume monte), meme
-        // quand les jobs MapReduce tournent sur HDFS/YARN dans Docker :
-        // les tables sont donc ecrites en "file:/..." et non en "hdfs://".
         conf.set("fs.defaultFS", "file:///");
         conf.set("mapreduce.framework.name", "local");
         HadoopTables tables = new HadoopTables(conf);
@@ -179,11 +168,15 @@ public final class LoadIceberg {
             d.getParentFile().mkdirs();
         }
 
+        Map<String, String> proprietes = lireProprietes(props);
+
         System.out.println("== Chargement des sorties MapReduce dans Apache Iceberg");
-        System.out.println("   entrepot (warehouse) : " + warehouse.getAbsolutePath());
+        System.out.println("   entrepot : " + warehouse.getAbsolutePath());
+        System.out.println("   proprietes p05.* : "
+                + proprietes.keySet().stream().filter(k -> k.startsWith("p05.")).count());
 
         System.out.println("\n-- table " + CATALOGUE + ".silver.reviews");
-        Table reviews = recreer(tables, emplacement(dossierReviews), REVIEWS, conf);
+        Table reviews = recreer(tables, emplacement(dossierReviews), REVIEWS, proprietes);
         long nReviews = charger(reviews, dossierReviews, "reviews", new File(silver, "reviews.tsv"),
                 c -> c.length < 4 ? null : new Object[]{
                         c[0], c[1], c[2], Double.parseDouble(c[3]),
@@ -191,7 +184,7 @@ public final class LoadIceberg {
         System.out.println("   " + nReviews + " lignes ecrites");
 
         System.out.println("\n-- table " + CATALOGUE + ".gold.product_terms");
-        Table terms = recreer(tables, emplacement(dossierTerms), PRODUCT_TERMS, conf);
+        Table terms = recreer(tables, emplacement(dossierTerms), PRODUCT_TERMS, proprietes);
         long nTerms = charger(terms, dossierTerms, "product_terms", new File(gold, "mr2_product_tfidf.tsv"),
                 c -> c.length != 6 ? null : new Object[]{
                         c[0], c[1], Integer.parseInt(c[2]), Integer.parseInt(c[3]),
@@ -199,7 +192,7 @@ public final class LoadIceberg {
         System.out.println("   " + nTerms + " lignes ecrites");
 
         System.out.println("\n-- table " + CATALOGUE + ".gold.product_month_metrics");
-        Table mois = recreer(tables, emplacement(dossierMois), PRODUCT_MONTH, conf);
+        Table mois = recreer(tables, emplacement(dossierMois), PRODUCT_MONTH, proprietes);
         long nMois = charger(mois, dossierMois, "product_month_metrics", new File(gold, "mr3_product_month.tsv"),
                 c -> c.length != 7 ? null : new Object[]{
                         c[0], c[1], Long.parseLong(c[2]), Double.parseDouble(c[3]),
@@ -231,6 +224,11 @@ public final class LoadIceberg {
         System.out.println("   emplacement     : " + table.location().replace('\\', '/'));
         System.out.println("   snapshots       : " + snapshots);
         System.out.println("   fichiers Parquet: " + fichiers);
+        for (Map.Entry<String, String> e : table.properties().entrySet()) {
+            if (e.getKey().startsWith("p05.")) {
+                System.out.println("   " + e.getKey() + " = " + e.getValue());
+            }
+        }
         long lignes = 0;
         StringBuilder exemples = new StringBuilder();
         try (CloseableIterable<Record> lecture = IcebergGenerics.read(table).build()) {

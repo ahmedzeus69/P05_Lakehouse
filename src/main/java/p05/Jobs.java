@@ -8,13 +8,6 @@ import org.apache.hadoop.mapreduce.lib.output.FileOutputFormat;
 
 import java.io.IOException;
 
-/**
- * Petite classe utilitaire partagee par les trois jobs.
- * Elle fixe des valeurs par defaut pour pouvoir tourner sur un poste portable
- * (Hadoop en mode local, sans cluster) tout en restant compatible avec un vrai
- * cluster HDFS/YARN : une valeur deja fournie par -D ou core-site.xml n'est
- * jamais ecrasee.
- */
 public final class Jobs {
 
     private Jobs() {
@@ -37,19 +30,21 @@ public final class Jobs {
         return job;
     }
 
-    /** Aucun ecrasement silencieux : on refuse de reutiliser un repertoire. */
     public static void verifierSortieAbsente(Configuration conf, Path sortie) throws IOException {
         if (sortie.getFileSystem(conf).exists(sortie)) {
-            throw new IOException("Le repertoire de sortie existe deja : " + sortie
-                    + " (choisir un nouvel identifiant de run)");
+            throw new IOException("Sortie deja presente : " + sortie + " (utiliser un nouveau run id)");
         }
+    }
+
+    public static long rejets(Job job, Enum<?> compteur) throws IOException {
+        return job.getCounters().findCounter(compteur).getValue();
     }
 
     public static int executer(Job job) throws Exception {
         long debut = System.currentTimeMillis();
         boolean ok = job.waitForCompletion(true);
         long duree = System.currentTimeMillis() - debut;
-        System.out.printf("%n[%s] termine en %d ms - succes=%s%n", job.getJobName(), duree, ok);
+        System.out.printf("[%s] termine en %d ms - succes=%s%n", job.getJobName(), duree, ok);
         return ok ? 0 : 1;
     }
 }

@@ -13,19 +13,9 @@ import org.apache.hadoop.util.ToolRunner;
 
 import java.io.IOException;
 
-/**
- * MR1 - Frequences lexicales distribuees par produit.
- *
- * Entree (silver) : review_key \t parent_asin \t token1 token2 token3 ...
- * Mapper          : ((parent_asin, term), 1)
- * Combiner        : somme locale des 1 (operation associative et commutative)
- * Reducer         : somme globale -> tf_raw
- * Sortie          : parent_asin \t term \t tf_raw
- *
- * Le "document" du TF-IDF est l'ensemble des avis d'un produit (parent_asin),
- * conformement au cahier des charges (section 6.3).
- */
 public class Mr1TermFrequencies implements Tool {
+
+    public enum Compteur { LIGNE_INVALIDE }
 
     private Configuration conf = Jobs.configuration();
 
@@ -48,9 +38,14 @@ public class Mr1TermFrequencies implements Tool {
                 throws IOException, InterruptedException {
             String[] champs = ligne.toString().split("\t");
             if (champs.length < 3) {
-                return; // ligne invalide : ignoree (comptee par la preparation)
+                context.getCounter(Compteur.LIGNE_INVALIDE).increment(1);
+                return;
             }
             String parent = champs[1];
+            if (parent.isEmpty()) {
+                context.getCounter(Compteur.LIGNE_INVALIDE).increment(1);
+                return;
+            }
             for (String terme : champs[2].split(" ")) {
                 if (terme.isEmpty()) {
                     continue;
@@ -79,7 +74,7 @@ public class Mr1TermFrequencies implements Tool {
                 throws IOException, InterruptedException {
             int somme = 0;
             for (IntWritable v : valeurs) {
-                if (v.get() > 0) { // on ignore les valeurs impossibles
+                if (v.get() > 0) {
                     somme += v.get();
                 }
             }
@@ -107,7 +102,9 @@ public class Mr1TermFrequencies implements Tool {
         job.setMapOutputValueClass(IntWritable.class);
         job.setOutputKeyClass(Text.class);
         job.setOutputValueClass(IntWritable.class);
-        return Jobs.executer(job);
+        int code = Jobs.executer(job);
+        System.out.println("rejets MR1 (lignes invalides) : " + Jobs.rejets(job, Compteur.LIGNE_INVALIDE));
+        return code;
     }
 
     public static void main(String[] args) throws Exception {
