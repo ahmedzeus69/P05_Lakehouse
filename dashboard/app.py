@@ -112,7 +112,7 @@ TEXTES = {
         "col_fichier": "fichier",
         "col_octets": "octets",
         "dossier": "Dossier de la table : `{chemin}`",
-        "pied": "P05 - Mastère 1 IA et Data Science · pipeline MapReduce (Hadoop 3.4.1) "
+        "pied": "P05 - GLSI 3 groupe A 1 · pipeline MapReduce (Hadoop 3.4.1) "
                 "et tables Apache Iceberg, restitué par DuckDB et Streamlit.",
     },
     "en": {
@@ -191,7 +191,7 @@ TEXTES = {
         "col_fichier": "file",
         "col_octets": "bytes",
         "dossier": "Table folder: `{chemin}`",
-        "pied": "P05 - Master's year 1 in AI and Data Science · MapReduce pipeline "
+        "pied": "P05 - GLSI 3 group A 1 · MapReduce pipeline "
                 "(Hadoop 3.4.1) and Apache Iceberg tables, served by DuckDB and Streamlit.",
     },
 }
