@@ -1,0 +1,50 @@
+# Tests de reference - corpus jouet (slide 25)
+# Date : 2026-12-09T18:06:03Z
+# Commande : bash scripts/07_run_tests.sh
+# Java : openjdk version "17.0.18" 2026-01-20 LTS
+
+== Preparation du corpus jouet
+== Execution de MR1, MR2, MR3 sur le corpus jouet
+
+== T03 - MR1 : frequences
+  OK   toutes les frequences sont exactes (32 paires produit-terme)
+  OK   tf(B0TOY0001,quiet) = 3 (obtenu 3)
+  OK   tf(B0TOY0001,delivery) = 1 (obtenu 1)
+  OK   tf(B0TOY0003,delivery) = 3 (obtenu 3)
+  OK   tf(B0TOY0002,battery) = 3 (obtenu 3)
+  OK   somme des tf de B0TOY0001 = nombre de tokens (17)
+  OK   somme des tf de B0TOY0002 = nombre de tokens (14)
+  OK   somme des tf de B0TOY0003 = nombre de tokens (14)
+
+== T04 - MR2 : DF, N et TF-IDF
+  OK   N = nombre de produits distincts = 3 (obtenu 3)
+  OK   df(quiet) = 1 (obtenu 1)
+  OK   df(delivery) = 2 (obtenu 2)
+  OK   df(battery) = 1 (obtenu 1)
+  OK   df(suction) = 1 (obtenu 1)
+  OK   1 <= df <= N pour toutes les lignes
+  OK   aucun poids NaN ou infini
+  OK   tfidf(quiet,P1) = 1.454647
+  OK   tfidf(delivery,P3) = 0.603733
+  OK   quiet (df=1) pese plus que delivery (df=2) pour P1
+
+== T06 - integration : aplatissement des sorties
+  OK   mr1_product_tf.tsv genere (32 lignes)
+  OK   mr2_product_tfidf.tsv genere (32 lignes)
+  OK   mr3_product_month.tsv genere (6 lignes)
+
+== T05 - MR3 : profils mensuels
+  OK   B0TOY0001 2023-01 = (2, 4.5, 0, 0, 2) (obtenu (2, 4.5, 0, 0, 2))
+  OK   B0TOY0001 2023-03 = (1, 2.0, 1, 0, 0) (obtenu (1, 2.0, 1, 0, 0))
+  OK   B0TOY0003 2023-03 = (2, 3.5, 1, 0, 1) (obtenu (2, 3.5, 1, 0, 1))
+  OK   low + neutral + high = nombre d'avis
+  OK   1 <= note moyenne <= 5
+  OK   total des avis MR3 = avis silver (9)
+
+== T07 - chargement Apache Iceberg
+  OK   chargement Iceberg sans erreur
+  OK   table p05.silver.reviews = 9 lignes
+  OK   un snapshot Iceberg par table
+
+== Bilan : 30/30 verifications OK
+Tous les tests de reference passent.
